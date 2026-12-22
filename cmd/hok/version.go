@@ -9,8 +9,10 @@ import (
 
 func newVersionCmd(state *rootState) *cobra.Command {
 	return &cobra.Command{
-		Use:   "version",
-		Short: "Print version, commit, build date, and Go runtime",
+		Use:     "version",
+		Short:   "Print version, commit, build date, and Go runtime",
+		Long:    "Print the hok binary version, git commit, build timestamp, Go runtime version, and target OS/architecture.",
+		Example: "  hok version",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintf(
 				cmd.OutOrStdout(),

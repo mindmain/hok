@@ -27,6 +27,11 @@ tasks:
     cmds:
       - go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+  docs:
+    desc: Generate deterministic CLI documentation under docs/cli
+    cmds:
+      - go run ./cmd/hok docs --generate-dir ./docs/cli
+
   validate:examples:
     desc: Validate example base configs and overlays
     cmds:

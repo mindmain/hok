@@ -27,10 +27,13 @@ func newRootCmd(opts ...option) *cobra.Command {
 	}
 
 	root := &cobra.Command{
-		Use:           "hok",
-		Short:         "Polymorphic event-driven execution graph engine",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:               "hok",
+		Short:             "Polymorphic event-driven execution graph engine",
+		Long:              "hok validates, inspects, and serves flat YAML event-driven execution graphs.\nRun `hok docs` to read the complete offline operator and agent manual.",
+		Example:           "  hok docs --list\n  hok validate -c ./examples/base -o ./examples/overlays/local.yaml\n  hok serve -c ./examples/base --listen 127.0.0.1:8090 --health-listen 127.0.0.1:8091",
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		DisableAutoGenTag: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			return state.resolveConfig(cmd)
 		},
@@ -52,7 +55,11 @@ func newRootCmd(opts ...option) *cobra.Command {
 		newServeCmd(state),
 		newValidateCmd(state),
 		newGraphCmd(state),
+		newDocsCmd(),
 		newVersionCmd(state),
 	)
+	for _, c := range root.Commands() {
+		c.DisableAutoGenTag = true
+	}
 	return root
 }

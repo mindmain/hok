@@ -59,7 +59,7 @@ func TestRootCommandStructureAndFlagIsolation(t *testing.T) {
 	r1 := newRootCmd()
 	r2 := newRootCmd()
 
-	for _, name := range []string{"serve", "validate", "graph", "version"} {
+	for _, name := range []string{"serve", "validate", "graph", "docs", "version"} {
 		cmd, _, err := r1.Find([]string{name})
 		if err != nil || cmd == nil || cmd.Parent() != r1 {
 			t.Fatalf("expected direct child command %q, got cmd=%v err=%v", name, cmd, err)
@@ -220,4 +220,145 @@ func TestServeLifecycleAndGracefulShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatalf("serve did not shut down within deadline")
 	}
+}
+
+func TestDocsCommandAndGeneratedSync(t *testing.T) {
+	t.Parallel()
+
+	// Verify aliases resolve directly to docs.
+	for _, alias := range []string{"doc", "guide"} {
+		r := newRootCmd()
+		cmd, _, err := r.Find([]string{alias})
+		if err != nil || cmd == nil || cmd.Name() != "docs" || cmd.Parent() != r {
+			t.Fatalf("expected alias %q to resolve to docs child, got cmd=%v err=%v", alias, cmd, err)
+		}
+	}
+
+	// --list output.
+	var listOut bytes.Buffer
+	listRoot := newRootCmd()
+	listRoot.SetOut(&listOut)
+	listRoot.SetArgs([]string{"docs", "--list"})
+	if err := listRoot.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("docs --list failed: %v", err)
+	}
+	for _, topic := range []string{"cli", "yaml", "drivers", "expr", "ops"} {
+		if !strings.Contains(listOut.String(), topic) {
+			t.Fatalf("expected topic %q in docs --list output: %q", topic, listOut.String())
+		}
+	}
+
+	// Single topic output.
+	var topicOut bytes.Buffer
+	topicRoot := newRootCmd()
+	topicRoot.SetOut(&topicOut)
+	topicRoot.SetArgs([]string{"docs", "yaml"})
+	if err := topicRoot.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("docs yaml failed: %v", err)
+	}
+	if !strings.Contains(topicOut.String(), "# YAML Schema, Namespaces, and Overlays") {
+		t.Fatalf("unexpected yaml topic output: %q", topicOut.String())
+	}
+
+	// Combined output.
+	var fullOut bytes.Buffer
+	fullRoot := newRootCmd()
+	fullRoot.SetOut(&fullOut)
+	fullRoot.SetArgs([]string{"docs"})
+	if err := fullRoot.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("docs full output failed: %v", err)
+	}
+	if !strings.Contains(fullOut.String(), "# hok CLI Guide") || !strings.Contains(fullOut.String(), "# Operations, Server Lifecycle & Containers") {
+		t.Fatalf("combined docs missing expected headings")
+	}
+
+	// Invalid topic and incompatible flag combinations.
+	for _, args := range [][]string{
+		{"docs", "nonexistent"},
+		{"docs", "--list", "yaml"},
+		{"docs", "--list", "--generate-dir", t.TempDir()},
+		{"docs", "--generate-dir", t.TempDir(), "yaml"},
+	} {
+		bad := newRootCmd()
+		bad.SetOut(&bytes.Buffer{})
+		bad.SetErr(&bytes.Buffer{})
+		bad.SetArgs(args)
+		if err := bad.ExecuteContext(context.Background()); err == nil {
+			t.Fatalf("expected error for args %v", args)
+		}
+	}
+
+	// Generate into temp dir and compare byte-for-byte with committed docs/cli/.
+	genDir := t.TempDir()
+	genRoot := newRootCmd()
+	genRoot.SetOut(&bytes.Buffer{})
+	genRoot.SetArgs([]string{"docs", "--generate-dir", genDir})
+	if err := genRoot.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("docs --generate-dir failed: %v", err)
+	}
+
+	committedDir := filepath.Join("..", "..", "docs", "cli")
+	assertDirsEqual(t, genDir, committedDir)
+}
+
+func assertDirsEqual(t *testing.T, wantDir, gotDir string) {
+	t.Helper()
+	wantFiles := collectRelFiles(t, wantDir)
+	gotFiles := collectRelFiles(t, gotDir)
+
+	if len(wantFiles) != len(gotFiles) {
+		t.Fatalf("docs/cli file count mismatch: generated=%v committed=%v (run `task docs`)", sortedKeys(wantFiles), sortedKeys(gotFiles))
+	}
+	for rel, wantData := range wantFiles {
+		gotData, ok := gotFiles[rel]
+		if !ok {
+			t.Fatalf("missing committed doc file %q (run `task docs`)", rel)
+		}
+		if !bytes.Equal(wantData, gotData) {
+			t.Fatalf("generated doc %q is out of sync with committed copy (run `task docs`)", rel)
+		}
+	}
+}
+
+func collectRelFiles(t *testing.T, root string) map[string][]byte {
+	t.Helper()
+	files := make(map[string][]byte)
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = data
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %q failed: %v", root, err)
+	}
+	return files
+}
+
+func sortedKeys(m map[string][]byte) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	// Simple sort without extra import.
+	for i := range keys {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	return keys
 }

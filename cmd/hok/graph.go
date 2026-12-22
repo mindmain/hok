@@ -12,8 +12,10 @@ import (
 
 func newGraphCmd(state *rootState) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "graph",
-		Short: "Inspect the compiled execution graph in text, JSON, or Graphviz DOT format",
+		Use:     "graph",
+		Short:   "Inspect the compiled execution graph in text, JSON, or Graphviz DOT format",
+		Long:    "Compile base configs and overlays and emit all routes, nodes, actions, and directed edges (entry, action, next, subflow) in text, JSON, or Graphviz DOT format.",
+		Example: "  hok graph -c ./examples/base\n  hok graph -c ./examples/base --format json\n  hok graph -c ./examples/base -o ./examples/overlays/local.yaml --format dot",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(state.cfg.ConfigPaths) == 0 {
 				return fmt.Errorf("at least one --config (-c) path is required")

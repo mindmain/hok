@@ -10,8 +10,10 @@ import (
 
 func newValidateCmd(state *rootState) *cobra.Command {
 	return &cobra.Command{
-		Use:   "validate",
-		Short: "Load YAML configs and overlays, compile the graph, and verify all references",
+		Use:     "validate",
+		Short:   "Load YAML configs and overlays, compile the graph, and verify all references",
+		Long:    "Decode YAML resources strictly (KnownFields), compile custom funcs in topological order, type-check all expr expressions, verify every node/action/subflow/route link, and check HTTP route collisions without binding ports.",
+		Example: "  hok validate -c ./examples/base\n  hok validate -c ./examples/base -o ./examples/overlays/local.yaml",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(state.cfg.ConfigPaths) == 0 {
 				return fmt.Errorf("at least one --config (-c) path is required")

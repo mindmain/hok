@@ -16,8 +16,10 @@ import (
 
 func newServeCmd(state *rootState) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "serve",
-		Short: "Compile resources and serve event triggers with atomic SIGHUP hot-reload",
+		Use:     "serve",
+		Short:   "Compile resources and serve event triggers with atomic SIGHUP hot-reload",
+		Long:    "Load base YAML resources and ordered overlays, compile and link the graph before binding sockets, and serve HTTP trigger routes with atomic SIGHUP reload and graceful SIGINT/SIGTERM drain.",
+		Example: "  hok serve -c ./examples/base -o ./examples/overlays/local.yaml --listen 127.0.0.1:8090 --health-listen 127.0.0.1:8091\n  HOK_LOG_FORMAT=json hok serve -c /etc/hok/base --listen 0.0.0.0:8090",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(state.cfg.ConfigPaths) == 0 {
 				return fmt.Errorf("at least one --config (-c) path is required")
