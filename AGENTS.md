@@ -48,7 +48,7 @@
 ## Releases & CI/CD (Google Release Please)
 
 - **CI (`.github/workflows/ci.yml`):** runs build, `-race -shuffle=on` tests (including CLI doc drift check), `golangci-lint@v2.16.0`, `govulncheck@v1.11.0`, example validation, and a `Dockerfile` build check on PRs and pushes to `main`.
-- **Release PR (`.github/workflows/release-please.yml`):** uses `googleapis/release-please-action@v4` with Conventional Commits (`release-please-config.json`, `.release-please-manifest.json`, starting at `0.0.0` -> first PR `v0.1.0`) to maintain a single accumulating Release PR and `CHANGELOG.md`.
+- **Release PR (`.github/workflows/release-please.yml`):** uses `googleapis/release-please-action@v4` with Conventional Commits (`release-please-config.json` with `"initial-version": "0.1.0"` and pre-major bumping enabled, `.release-please-manifest.json`) to maintain a single accumulating Release PR and `CHANGELOG.md`. Pre-1.0 releases stay on `0.x.y`; when ready for `1.0.0`, add a `Release-As: 1.0.0` commit footer.
 - **Publishing (`.github/workflows/release.yml`):** merging the Release PR automatically invokes `release.yml` (also triggered on manual `vX.Y.Z` tag pushes) to run tests, upload cross-platform archives + `checksums.txt` to the GitHub Release, and push multi-arch `linux/amd64,linux/arm64` images to `ghcr.io/mindmain/hok`.
 - **One-time GitHub repo setting:** enable *Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests*.
 
