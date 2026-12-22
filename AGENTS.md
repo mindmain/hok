@@ -26,7 +26,7 @@
 | `pkg/stdlib/` | Built-in `exec`, `subflow`, `gofunc`, `step`, `branch`, `http`, and `direct` drivers | [pkg/stdlib/AGENTS.md](pkg/stdlib/AGENTS.md) |
 | `cmd/hok/` | Standalone Cobra + Viper CLI (`serve`, `validate`, `graph`, `docs`, `version`) and embedded manuals (`cmd/hok/docs/*.md`) | [cmd/hok/AGENTS.md](cmd/hok/AGENTS.md) |
 | `docs/cli/` | Generated offline CLI guide (`GUIDE.md`) and Cobra command reference (`commands/hok*.md`) verified in sync by `TestDocsCommandAndGeneratedSync` | [docs/cli/GUIDE.md](docs/cli/GUIDE.md) |
-| `Dockerfile`, `.dockerignore` | Multi-stage non-root production container image (`ghcr.io/mindmain/hok`, keeps `cmd/hok/docs/*.md` for `//go:embed`) | This file |
+| `Dockerfile`, `.dockerignore`, `install.sh` | Multi-stage non-root production container image (`ghcr.io/mindmain/hok`, keeps `cmd/hok/docs/*.md` for `//go:embed`) and POSIX host installer script | This file |
 | `release-please-config.json`, `.release-please-manifest.json`, `.github/workflows/` | GitHub Actions CI (`ci.yml`), Google Release Please PR automation (`release-please.yml`), and multi-platform binary + GHCR release pipeline (`release.yml`) | This file |
 | `examples/` | Sample base YAML resources and overlay validated by CI/local checks | [examples/AGENTS.md](examples/AGENTS.md) |
 

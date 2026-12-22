@@ -436,6 +436,16 @@ When `--health-listen` is set, a dedicated HTTP server exposes:
 - **Hop budget:** `max_hops` (default `15`) spans the entire run including nested subflows.
 - **Subflow recursion cap:** defaults to `8`.
 
+## Installing on a Host
+
+Install a prebuilt Linux/macOS binary (`amd64`/`arm64`) with SHA-256 verification:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mindmain/hok/main/install.sh | sh
+```
+
+Pin a version or directory with `HOK_VERSION=v0.1.0 HOK_INSTALL_DIR=/usr/local/bin` (or `sh -s -- --version v0.1.0 --dir /path`). Without `HOK_INSTALL_DIR`, the script uses `/usr/local/bin` when writable and otherwise `~/.local/bin`.
+
 ## Running with Docker
 
 Published release images live at `ghcr.io/mindmain/hok`:

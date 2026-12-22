@@ -10,6 +10,77 @@
 - **Static Compilation & Lock-Free Hot-Reload (`pkg/exprvm`, `pkg/compiler`, `pkg/engine`):** All expressions (including topologically sorted custom `func` resources with cycle detection) compile to bytecode at boot. Runtime reads use `atomic.Pointer[compiler.Snapshot]`.
 - **Safe Defaults:** `exec` uses direct argv execution (no shell), bounded stdout/stderr buffers, and Unix process-group termination on timeout. `http` defaults to `200 OK` with an empty body (`Content-Length: 0`), `MaxBytesReader`, lowercased headers, and optional sync mode.
 
+## Installation
+
+### Host Install Script (Linux & macOS)
+
+Install the latest release binary (`amd64`/`arm64`) with SHA-256 checksum verification via [install.sh](install.sh). If `/usr/local/bin` is not writable, the script automatically falls back to `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mindmain/hok/main/install.sh | sh
+```
+
+Pin a specific release or target directory using environment variables or flags:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mindmain/hok/main/install.sh | \
+  HOK_VERSION=v0.1.0 HOK_INSTALL_DIR=/usr/local/bin sh
+
+# Or passing flags:
+curl -fsSL https://raw.githubusercontent.com/mindmain/hok/main/install.sh | \
+  sh -s -- --version v0.1.0 --dir "$HOME/.local/bin"
+```
+
+### Go Toolchain
+
+```sh
+go install github.com/mindmain/hok/cmd/hok@latest
+```
+
+### Docker / OCI Container
+
+Published multi-arch (`linux/amd64`, `linux/arm64`) non-root images are available on GitHub Container Registry:
+
+- Image: `ghcr.io/mindmain/hok`
+- Tags: `latest`, `v0.1.0` (exact release tag), `0.1` (minor track)
+
+```sh
+docker pull ghcr.io/mindmain/hok:latest
+
+docker run --rm -p 8090:8090 -p 8091:8091 \
+  -v "$(pwd)/examples:/configs:ro" \
+  -e MY_SPECIAL_ENV_VAR=dev \
+  ghcr.io/mindmain/hok:latest \
+  serve -c /configs/base -o /configs/overlays/local.yaml \
+  --listen 0.0.0.0:8090 --health-listen 0.0.0.0:8091
+```
+
+Example `docker-compose.yml`:
+
+```yaml
+services:
+  hok:
+    image: ghcr.io/mindmain/hok:latest
+    command:
+      - serve
+      - -c
+      - /configs/base
+      - -o
+      - /configs/overlays/local.yaml
+      - --listen
+      - 0.0.0.0:8090
+      - --health-listen
+      - 0.0.0.0:8091
+    ports:
+      - "8090:8090"
+      - "8091:8091"
+    environment:
+      MY_SPECIAL_ENV_VAR: dev
+    volumes:
+      - ./examples:/configs:ro
+    restart: unless-stopped
+```
+
 ## CLI Usage
 
 ```sh
@@ -38,18 +109,9 @@ Full generated CLI documentation is committed at [docs/cli/GUIDE.md](docs/cli/GU
 
 Environment variables use the `HOK_` prefix (e.g., `HOK_CONFIG`, `HOK_LISTEN`, `HOK_LOG_FORMAT=json`). Send `SIGHUP` to trigger an atomic hot-reload without dropping in-flight runs; send `SIGINT` or `SIGTERM` for graceful draining.
 
-## Docker & Releases
+## Releases
 
-Release tags (`vX.Y.Z`) are managed via **Google Release Please** (`.github/workflows/release-please.yml`): merging the automated Release PR creates the tag, publishes cross-platform binaries + `checksums.txt`, and pushes multi-arch images to `ghcr.io/mindmain/hok` (`.github/workflows/release.yml`).
-
-```sh
-docker run --rm -p 8090:8090 -p 8091:8091 \
-  -v "$(pwd)/examples:/configs:ro" \
-  -e MY_SPECIAL_ENV_VAR=dev \
-  ghcr.io/mindmain/hok:latest \
-  serve -c /configs/base -o /configs/overlays/local.yaml \
-  --listen 0.0.0.0:8090 --health-listen 0.0.0.0:8091
-```
+Release tags (`vX.Y.Z`) are managed via **Google Release Please** (`.github/workflows/release-please.yml`): merging the automated Release PR creates the tag, publishes cross-platform archives (`linux`/`darwin`/`windows`) + `checksums.txt`, and pushes multi-arch images to `ghcr.io/mindmain/hok` (`.github/workflows/release.yml`).
 
 ## Embedding as a Go Library
 
