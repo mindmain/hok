@@ -154,7 +154,7 @@ routes:
     spec:
       path: /webhooks/clickup
       methods: ["POST"]
-      when: 'verify_sig(trigger.raw_body, trigger.headers["x-signature"], env["CLICKUP_SECRET"])'
+      when: 'verify_sig(trigger.raw_body, trigger.headers["x-signature"], env["MY_SPECIAL_ENV_VAR"])'
       lock_key: 'trigger.body.task_id'
       entry_ref: check_docs
 ```
@@ -445,7 +445,7 @@ docker run --rm \
   -p 8090:8090 \
   -p 8091:8091 \
   -v "$(pwd)/examples:/configs:ro" \
-  -e CLICKUP_SECRET=dev \
+  -e MY_SPECIAL_ENV_VAR=dev \
   ghcr.io/mindmain/hok:latest \
   serve -c /configs/base -o /configs/overlays/local.yaml \
   --listen 0.0.0.0:8090 --health-listen 0.0.0.0:8091

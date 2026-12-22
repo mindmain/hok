@@ -21,7 +21,7 @@ go run ./cmd/hok validate -c ./examples/base -o ./examples/overlays/local.yaml
 go run ./cmd/hok graph -c ./examples/base --format dot
 
 # Serve HTTP triggers with optional health/readiness/metrics endpoint
-CLICKUP_SECRET=dev go run ./cmd/hok serve \
+MY_SPECIAL_ENV_VAR=dev go run ./cmd/hok serve \
   -c ./examples/base \
   -o ./examples/overlays/local.yaml \
   --listen 127.0.0.1:8090 \
@@ -45,7 +45,7 @@ Release tags (`vX.Y.Z`) are managed via **Google Release Please** (`.github/work
 ```sh
 docker run --rm -p 8090:8090 -p 8091:8091 \
   -v "$(pwd)/examples:/configs:ro" \
-  -e CLICKUP_SECRET=dev \
+  -e MY_SPECIAL_ENV_VAR=dev \
   ghcr.io/mindmain/hok:latest \
   serve -c /configs/base -o /configs/overlays/local.yaml \
   --listen 0.0.0.0:8090 --health-listen 0.0.0.0:8091

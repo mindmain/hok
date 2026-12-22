@@ -57,7 +57,7 @@ routes:
     spec:
       path: /webhooks/clickup
       methods: ["POST"]
-      when: 'verify_sig(trigger.raw_body, trigger.headers["x-signature"], env["CLICKUP_SECRET"])'
+      when: 'verify_sig(trigger.raw_body, trigger.headers["x-signature"], env["MY_SPECIAL_ENV_VAR"])'
       lock_key: 'trigger.body.task_id'
       entry_ref: check_docs
 ```
