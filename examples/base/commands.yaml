@@ -1,0 +1,37 @@
+namespace: clickup
+
+commands:
+  inspect_docs:
+    type: exec
+    spec:
+      bin: /bin/echo
+      args:
+        - '"{\"status\":\"ready\",\"message\":\"docs look good\"}"'
+      parse_stdout: json
+      timeout: 30s
+      max_output_bytes: 1048576
+
+  post_comment:
+    type: exec
+    spec:
+      bin: /bin/echo
+      args:
+        - '"comment"'
+        - 'inputs.task_id'
+        - 'inputs.message'
+      timeout: 30s
+
+  review_subflow:
+    type: subflow
+    spec:
+      entry_ref: run_review
+      output_expr: 'curr.out'
+
+  run_review_cmd:
+    type: exec
+    spec:
+      bin: /bin/echo
+      args:
+        - '"{\"approved\":true}"'
+      parse_stdout: json
+      timeout: 30s

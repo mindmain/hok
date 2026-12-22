@@ -1,0 +1,6 @@
+namespace: clickup
+
+funcs:
+  verify_sig:
+    params: ["raw", "header_sig", "secret"]
+    expr: 'hmacEqual(hmacSHA256(raw, secret), trimPrefix(header_sig, "sha256="))'

@@ -1,0 +1,51 @@
+namespace: clickup
+
+steps:
+  check_docs:
+    spec:
+      command_ref: inspect_docs
+      with:
+        task_id: 'trigger.body.task_id'
+      next_ref: route_after_docs
+
+  ask_clarification:
+    spec:
+      command_ref: post_comment
+      with:
+        task_id: 'trigger.body.task_id'
+        message: 'steps["check_docs"].out.message'
+      next_ref: stop
+
+  develop_feature:
+    spec:
+      command_ref: review_subflow
+      with:
+        task_id: 'trigger.body.task_id'
+      next_ref: stop
+
+  run_review:
+    spec:
+      command_ref: run_review_cmd
+      with:
+        task_id: 'inputs.task_id'
+      next_ref: stop
+
+  notify_error:
+    spec:
+      command_ref: post_comment
+      with:
+        task_id: 'trigger.body.task_id'
+        message: 'sprintf("command failed with exit code %d", curr.exit_code)'
+      next_ref: stop
+
+branches:
+  route_after_docs:
+    spec:
+      rules:
+        - when: 'curr.exit_code != 0'
+          target_ref: notify_error
+        - when: 'curr.out.status == "missing_info"'
+          target_ref: ask_clarification
+        - when: 'curr.out.status == "ready"'
+          target_ref: develop_feature
+      default_ref: stop

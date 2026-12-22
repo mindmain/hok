@@ -1,0 +1,18 @@
+namespace: clickup
+
+routes:
+  clickup_webhook:
+    type: http
+    spec:
+      path: /webhooks/clickup
+      methods: ["POST"]
+      when: 'verify_sig(trigger.raw_body, trigger.headers["x-signature"], env["CLICKUP_SECRET"])'
+      lock_key: 'trigger.body.task_id'
+      concurrency: 4
+      queue_size: 16
+      max_hops: 12
+      entry_ref: check_docs
+      response:
+        mode: async
+        status: 200
+        body: ""

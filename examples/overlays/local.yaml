@@ -1,0 +1,12 @@
+namespace: clickup
+
+commands:
+  post_comment:
+    type: exec
+    spec:
+      bin: /bin/echo
+      args:
+        - '"[local-overlay]"'
+        - 'inputs.task_id'
+        - 'inputs.message'
+      timeout: 10s
