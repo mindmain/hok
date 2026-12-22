@@ -26,9 +26,30 @@ CLICKUP_SECRET=dev go run ./cmd/hok serve \
   -o ./examples/overlays/local.yaml \
   --listen 127.0.0.1:8090 \
   --health-listen 127.0.0.1:8091
+# Read embedded offline CLI documentation (topics: cli, yaml, drivers, expr, ops)
+go run ./cmd/hok docs --list
+go run ./cmd/hok docs yaml
+
+# Regenerate static Markdown docs under docs/cli/
+task docs
 ```
 
+Full generated CLI documentation is committed at [docs/cli/GUIDE.md](docs/cli/GUIDE.md) and `docs/cli/commands/`.
+
 Environment variables use the `HOK_` prefix (e.g., `HOK_CONFIG`, `HOK_LISTEN`, `HOK_LOG_FORMAT=json`). Send `SIGHUP` to trigger an atomic hot-reload without dropping in-flight runs; send `SIGINT` or `SIGTERM` for graceful draining.
+
+## Docker & Releases
+
+Release tags (`vX.Y.Z`) are managed via **Google Release Please** (`.github/workflows/release-please.yml`): merging the automated Release PR creates the tag, publishes cross-platform binaries + `checksums.txt`, and pushes multi-arch images to `ghcr.io/mindmain/hok` (`.github/workflows/release.yml`).
+
+```sh
+docker run --rm -p 8090:8090 -p 8091:8091 \
+  -v "$(pwd)/examples:/configs:ro" \
+  -e CLICKUP_SECRET=dev \
+  ghcr.io/mindmain/hok:latest \
+  serve -c /configs/base -o /configs/overlays/local.yaml \
+  --listen 0.0.0.0:8090 --health-listen 0.0.0.0:8091
+```
 
 ## Embedding as a Go Library
 
