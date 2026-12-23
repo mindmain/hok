@@ -97,6 +97,13 @@ MY_SPECIAL_ENV_VAR=dev go run ./cmd/hok serve \
   -o ./examples/overlays/local.yaml \
   --listen 127.0.0.1:8090 \
   --health-listen 127.0.0.1:8091
+
+# Serve in dry-run mode (no real exec spawn; append command records to a file)
+MY_SPECIAL_ENV_VAR=dev go run ./cmd/hok serve \
+  -c ./examples/base \
+  --listen 127.0.0.1:8090 \
+  --dry-run \
+  --dry-run-log ./hok-dry-run.log
 # Read embedded offline CLI documentation (topics: cli, yaml, drivers, expr, ops)
 go run ./cmd/hok docs --list
 go run ./cmd/hok docs yaml

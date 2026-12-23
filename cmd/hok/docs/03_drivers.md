@@ -22,6 +22,9 @@ Security and lifecycle guarantees:
 - Shell metacharacters like `$(...)`, `;`, or `|` inside expressions remain inert literal argv strings.
 - On Unix, commands run in their own process group (`Setpgid: true`). On timeout or cancellation, `SIGKILL` is sent to `-pid` so child processes are terminated. `WaitDelay` is `5s`.
 - Non-zero exits, timeouts (`exit_code: -1`), and malformed JSON (`exit_code: -2`) are returned to the calling step so a following `branch` can handle `curr.exit_code != 0`.
+- **Dry-run mode (`--dry-run` / `hok.WithDryRun(true)`):** expressions (`workdir`, `args`, `stdin`, `env`) are still evaluated, but **no OS process is spawned** (even if `bin` does not exist). The command is logged via `slog` (`exec dry-run`, `dry_run=true`, `action_id`, `bin`, `args`, `command`, and optional `run_id`, `workdir`, `env_keys`, `stdin_bytes`) — environment values are never logged. When `--dry-run-log` (or `hok.WithDryRunWriter`) is configured, one line is appended per invocation:
+  `<RFC3339 UTC> [hok] dry-run action=<id> [run_id=...] [workdir=...] [env_keys=...] [stdin_bytes=...] cmd=<formatted command>`.
+  Tokens containing spaces, shell metacharacters, or control characters are quoted safely. Plain mode returns `exit_code: 0` with stdout `"[dry-run] <formatted command>"`. When `parse_stdout: json` is set, dry-run returns valid JSON in `stdout` and decoded `out` (`{"dry_run":true,"action":...,"bin":...,"args":...,"command":...}` plus optional `"workdir"`), capped by `max_output_bytes`.
 
 ## `command` — `type: subflow`
 

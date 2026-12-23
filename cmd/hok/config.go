@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ type config struct {
 	HealthListen      string
 	ShutdownTimeout   time.Duration
 	ReadHeaderTimeout time.Duration
+	DryRun            bool
+	DryRunLog         string
 	GraphFormat       string
 }
 
@@ -95,6 +98,17 @@ func (s *rootState) resolveConfig(cmd *cobra.Command) error {
 			return fmt.Errorf("invalid read-header-timeout %q: %w", raw, err)
 		}
 		s.cfg.ReadHeaderTimeout = d
+	}
+	if !flagChanged(cmd, "dry-run") && s.v.IsSet("dry-run") {
+		raw := strings.TrimSpace(s.v.GetString("dry-run"))
+		enabled, err := strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("invalid dry-run %q: %w", raw, err)
+		}
+		s.cfg.DryRun = enabled
+	}
+	if !flagChanged(cmd, "dry-run-log") && s.v.IsSet("dry-run-log") {
+		s.cfg.DryRunLog = s.v.GetString("dry-run-log")
 	}
 	if !flagChanged(cmd, "format") && s.v.IsSet("format") {
 		s.cfg.GraphFormat = s.v.GetString("format")

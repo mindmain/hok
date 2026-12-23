@@ -15,6 +15,22 @@ hok serve \
 
 `hok serve` validates flags and compiles the full execution graph **before** binding any listening socket. If listener binding fails, the engine is shut down cleanly before exiting.
 
+## Dry-Run Mode (`--dry-run`)
+
+Start the server in dry-run mode to validate trigger routing, guards, expressions, branches, and command arguments without spawning real OS processes:
+
+```sh
+hok serve \
+  -c /etc/hok/base \
+  --listen 127.0.0.1:8090 \
+  --dry-run \
+  --dry-run-log /var/log/hok/dry-run.log
+```
+
+- `dry_run` is exposed to expressions (`EvalEnv.DryRun`), action drivers (`ActionInput.DryRun`), context helpers (`hok.IsDryRun(ctx)` / `spi.IsDryRun(ctx)`), nested subflows, and `RunObserver` events (`RunEvent.DryRun`).
+- `--dry-run-log` requires `--dry-run`, creates missing parent directories (`0750`), opens the log file in append mode (`0600`), serializes concurrent writes, and closes the file only after graceful engine shutdown completes.
+- Environment variable values are never written to dry-run logs (only sorted key names declared in `exec.spec.env`).
+
 ## Atomic Hot-Reload (`SIGHUP`)
 
 On Unix, send `SIGHUP` to reload YAML configs and overlays without restarting or dropping traffic:

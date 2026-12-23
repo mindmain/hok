@@ -362,3 +362,249 @@ func sortedKeys(m map[string][]byte) []string {
 	}
 	return keys
 }
+
+func TestServeDryRunAppendsLogAndValidatesFlags(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "dryrun.yaml")
+	content := `namespace: demo
+commands:
+  missing_bin:
+    type: exec
+    spec:
+      bin: /nonexistent/hok-dry-run-bin
+      args: ['"--msg"', 'inputs.msg']
+steps:
+  start:
+    spec:
+      command_ref: missing_bin
+      with:
+        msg: 'trigger.body.msg'
+      next_ref: stop
+routes:
+  hook:
+    type: http
+    spec:
+      path: /webhooks/dry
+      methods: ["POST"]
+      entry_ref: start
+      response:
+        mode: sync
+        status: 200
+`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write dry-run config failed: %v", err)
+	}
+
+	logPath := filepath.Join(dir, "nested", "dry-run.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o750); err != nil {
+		t.Fatalf("mkdir log dir failed: %v", err)
+	}
+	existing := "2026-01-01T00:00:00Z [hok] dry-run existing=true\n"
+	if err := os.WriteFile(logPath, []byte(existing), 0o600); err != nil {
+		t.Fatalf("seed dry-run log failed: %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve listen port failed: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	healthLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve health port failed: %v", err)
+	}
+	healthAddr := healthLn.Addr().String()
+	_ = healthLn.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var stderrBuf bytes.Buffer
+	root := newRootCmd()
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&stderrBuf)
+	root.SetArgs([]string{
+		"serve",
+		"-c", cfgPath,
+		"--listen", addr,
+		"--health-listen", healthAddr,
+		"--dry-run",
+		"--dry-run-log", logPath,
+		"--shutdown-timeout", "2s",
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- root.ExecuteContext(ctx)
+	}()
+
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(3 * time.Second)
+	ready := false
+	for time.Now().Before(deadline) {
+		resp, reqErr := client.Get("http://" + healthAddr + "/readyz")
+		if reqErr == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !ready {
+		cancel()
+		t.Fatalf("dry-run server did not become ready on %s", healthAddr)
+	}
+
+	for _, msg := range []string{"first", "second event"} {
+		resp, reqErr := client.Post("http://"+addr+"/webhooks/dry", "application/json", strings.NewReader(`{"msg":"`+msg+`"}`))
+		if reqErr != nil {
+			cancel()
+			t.Fatalf("POST webhook %q failed: %v", msg, reqErr)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			cancel()
+			t.Fatalf("expected 200 in dry-run mode for %q, got status=%d body=%q", msg, resp.StatusCode, string(body))
+		}
+	}
+
+	cancel()
+	select {
+	case serveErr := <-errCh:
+		if serveErr != nil {
+			t.Fatalf("dry-run serve returned error on shutdown: %v", serveErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("dry-run serve did not shut down within deadline")
+	}
+
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read dry-run log failed: %v", err)
+	}
+	gotLog := string(data)
+	if !strings.HasPrefix(gotLog, existing) {
+		t.Fatalf("expected dry-run log to preserve existing content in append mode, got %q", gotLog)
+	}
+	lines := strings.Split(strings.TrimSuffix(gotLog, "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 lines (1 existing + 2 appended), got %d: %q", len(lines), gotLog)
+	}
+	if !strings.Contains(lines[1], "action=demo.missing_bin") || !strings.Contains(lines[1], "cmd=/nonexistent/hok-dry-run-bin --msg first") {
+		t.Fatalf("unexpected first appended line: %q", lines[1])
+	}
+	if !strings.Contains(lines[2], "action=demo.missing_bin") || !strings.Contains(lines[2], `cmd=/nonexistent/hok-dry-run-bin --msg "second event"`) {
+		t.Fatalf("unexpected second appended line: %q", lines[2])
+	}
+	if !strings.Contains(stderrBuf.String(), "dry_run=true") {
+		t.Fatalf("expected server startup log to include dry_run=true, got %q", stderrBuf.String())
+	}
+
+	// Flag validation errors.
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "dry-run-log without dry-run",
+			args: []string{"serve", "-c", cfgPath, "--dry-run-log", filepath.Join(dir, "out.log")},
+			want: "--dry-run-log requires --dry-run",
+		},
+		{
+			name: "blank dry-run-log",
+			args: []string{"serve", "-c", cfgPath, "--dry-run", "--dry-run-log", "   "},
+			want: "--dry-run-log must not be blank",
+		},
+	} {
+		bad := newRootCmd()
+		bad.SetOut(&bytes.Buffer{})
+		bad.SetErr(&bytes.Buffer{})
+		bad.SetArgs(tc.args)
+		if err := bad.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: expected error containing %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
+func TestServeDryRunViperEnvValidation(t *testing.T) {
+	cfgPath := writeSampleConfig(t)
+
+	// Invalid HOK_DRY_RUN fails cleanly.
+	t.Setenv("HOK_DRY_RUN", "maybe")
+	bad := newRootCmd()
+	bad.SetOut(&bytes.Buffer{})
+	bad.SetErr(&bytes.Buffer{})
+	bad.SetArgs([]string{"serve", "-c", cfgPath})
+	if err := bad.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid dry-run") {
+		t.Fatalf("expected invalid dry-run error, got %v", err)
+	}
+
+	// Valid HOK_DRY_RUN=true enables dry-run mode without --dry-run flag.
+	t.Setenv("HOK_DRY_RUN", "true")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve listen port failed: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	healthLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve health port failed: %v", err)
+	}
+	healthAddr := healthLn.Addr().String()
+	_ = healthLn.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var stderrBuf bytes.Buffer
+	okRoot := newRootCmd()
+	okRoot.SetOut(&bytes.Buffer{})
+	okRoot.SetErr(&stderrBuf)
+	okRoot.SetArgs([]string{
+		"serve",
+		"-c", cfgPath,
+		"--listen", addr,
+		"--health-listen", healthAddr,
+		"--shutdown-timeout", "2s",
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- okRoot.ExecuteContext(ctx)
+	}()
+
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(3 * time.Second)
+	ready := false
+	for time.Now().Before(deadline) {
+		resp, reqErr := client.Get("http://" + healthAddr + "/readyz")
+		if reqErr == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if !ready {
+		t.Fatalf("server with HOK_DRY_RUN=true did not become ready on %s", healthAddr)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("serve returned error: %v", err)
+	}
+	if !strings.Contains(stderrBuf.String(), "dry_run=true") {
+		t.Fatalf("expected HOK_DRY_RUN=true to appear in startup log, got %q", stderrBuf.String())
+	}
+}

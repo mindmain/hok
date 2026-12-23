@@ -32,6 +32,8 @@
 | `--health-listen` | `""` | Optional health, readiness, and metrics address (`GET /healthz`, `GET /readyz`, `GET /metrics`). |
 | `--shutdown-timeout` | `15s` | Maximum duration to drain in-flight runs and HTTP connections on shutdown. |
 | `--read-header-timeout` | `10s` | HTTP server `ReadHeaderTimeout`. |
+| `--dry-run` | `false` | Enable dry-run mode (propagate `dry_run=true` to all commands; `exec` simulates commands without spawning processes). |
+| `--dry-run-log` | `""` | Optional file path to append dry-run command records (requires `--dry-run`). |
 
 ### `hok graph`
 
@@ -53,7 +55,7 @@ Viper binds CLI flags, environment variables prefixed with `HOK_`, and `--app-co
 Precedence (highest to lowest):
 
 1. Explicit CLI flag (for example `--listen 0.0.0.0:8090`)
-2. Environment variable (for example `HOK_CONFIG`, `HOK_OVERLAY`, `HOK_LISTEN`, `HOK_HEALTH_LISTEN`, `HOK_LOG_FORMAT=json`, `HOK_LOG_LEVEL=debug`, `HOK_SHUTDOWN_TIMEOUT=30s`, `HOK_READ_HEADER_TIMEOUT=10s`, `HOK_FORMAT=dot`)
+2. Environment variable (for example `HOK_CONFIG`, `HOK_OVERLAY`, `HOK_LISTEN`, `HOK_HEALTH_LISTEN`, `HOK_LOG_FORMAT=json`, `HOK_LOG_LEVEL=debug`, `HOK_SHUTDOWN_TIMEOUT=30s`, `HOK_READ_HEADER_TIMEOUT=10s`, `HOK_DRY_RUN=true`, `HOK_DRY_RUN_LOG=./hok-dry-run.log`, `HOK_FORMAT=dot`)
 3. `--app-config` file
 4. Built-in default
 

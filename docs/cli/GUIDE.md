@@ -46,6 +46,8 @@ This reference is embedded inside the `hok` binary (`hok docs`) and generated to
 | `--health-listen` | `""` | Optional health, readiness, and metrics address (`GET /healthz`, `GET /readyz`, `GET /metrics`). |
 | `--shutdown-timeout` | `15s` | Maximum duration to drain in-flight runs and HTTP connections on shutdown. |
 | `--read-header-timeout` | `10s` | HTTP server `ReadHeaderTimeout`. |
+| `--dry-run` | `false` | Enable dry-run mode (propagate `dry_run=true` to all commands; `exec` simulates commands without spawning processes). |
+| `--dry-run-log` | `""` | Optional file path to append dry-run command records (requires `--dry-run`). |
 
 ### `hok graph`
 
@@ -67,7 +69,7 @@ Viper binds CLI flags, environment variables prefixed with `HOK_`, and `--app-co
 Precedence (highest to lowest):
 
 1. Explicit CLI flag (for example `--listen 0.0.0.0:8090`)
-2. Environment variable (for example `HOK_CONFIG`, `HOK_OVERLAY`, `HOK_LISTEN`, `HOK_HEALTH_LISTEN`, `HOK_LOG_FORMAT=json`, `HOK_LOG_LEVEL=debug`, `HOK_SHUTDOWN_TIMEOUT=30s`, `HOK_READ_HEADER_TIMEOUT=10s`, `HOK_FORMAT=dot`)
+2. Environment variable (for example `HOK_CONFIG`, `HOK_OVERLAY`, `HOK_LISTEN`, `HOK_HEALTH_LISTEN`, `HOK_LOG_FORMAT=json`, `HOK_LOG_LEVEL=debug`, `HOK_SHUTDOWN_TIMEOUT=30s`, `HOK_READ_HEADER_TIMEOUT=10s`, `HOK_DRY_RUN=true`, `HOK_DRY_RUN_LOG=./hok-dry-run.log`, `HOK_FORMAT=dot`)
 3. `--app-config` file
 4. Built-in default
 
@@ -248,6 +250,9 @@ Security and lifecycle guarantees:
 - Shell metacharacters like `$(...)`, `;`, or `|` inside expressions remain inert literal argv strings.
 - On Unix, commands run in their own process group (`Setpgid: true`). On timeout or cancellation, `SIGKILL` is sent to `-pid` so child processes are terminated. `WaitDelay` is `5s`.
 - Non-zero exits, timeouts (`exit_code: -1`), and malformed JSON (`exit_code: -2`) are returned to the calling step so a following `branch` can handle `curr.exit_code != 0`.
+- **Dry-run mode (`--dry-run` / `hok.WithDryRun(true)`):** expressions (`workdir`, `args`, `stdin`, `env`) are still evaluated, but **no OS process is spawned** (even if `bin` does not exist). The command is logged via `slog` (`exec dry-run`, `dry_run=true`, `action_id`, `bin`, `args`, `command`, and optional `run_id`, `workdir`, `env_keys`, `stdin_bytes`) — environment values are never logged. When `--dry-run-log` (or `hok.WithDryRunWriter`) is configured, one line is appended per invocation:
+  `<RFC3339 UTC> [hok] dry-run action=<id> [run_id=...] [workdir=...] [env_keys=...] [stdin_bytes=...] cmd=<formatted command>`.
+  Tokens containing spaces, shell metacharacters, or control characters are quoted safely. Plain mode returns `exit_code: 0` with stdout `"[dry-run] <formatted command>"`. When `parse_stdout: json` is set, dry-run returns valid JSON in `stdout` and decoded `out` (`{"dry_run":true,"action":...,"bin":...,"args":...,"command":...}` plus optional `"workdir"`), capped by `max_output_bytes`.
 
 ## `command` — `type: subflow`
 
@@ -339,6 +344,7 @@ All expressions compile at boot via `github.com/expr-lang/expr` against a typed 
 | `curr` | `StepResult` | Result of the most recently executed step. |
 | `hops` | `int` | 1-based hop counter across the run (including subflows). |
 | `run_id` | `string` | UUIDv7 identifier for the current execution. |
+| `dry_run` | `bool` | `true` when the engine runs in dry-run mode (`--dry-run` / `WithDryRun(true)`). |
 
 `StepResult` fields:
 
@@ -397,6 +403,22 @@ hok serve \
 ```
 
 `hok serve` validates flags and compiles the full execution graph **before** binding any listening socket. If listener binding fails, the engine is shut down cleanly before exiting.
+
+## Dry-Run Mode (`--dry-run`)
+
+Start the server in dry-run mode to validate trigger routing, guards, expressions, branches, and command arguments without spawning real OS processes:
+
+```sh
+hok serve \
+  -c /etc/hok/base \
+  --listen 127.0.0.1:8090 \
+  --dry-run \
+  --dry-run-log /var/log/hok/dry-run.log
+```
+
+- `dry_run` is exposed to expressions (`EvalEnv.DryRun`), action drivers (`ActionInput.DryRun`), context helpers (`hok.IsDryRun(ctx)` / `spi.IsDryRun(ctx)`), nested subflows, and `RunObserver` events (`RunEvent.DryRun`).
+- `--dry-run-log` requires `--dry-run`, creates missing parent directories (`0750`), opens the log file in append mode (`0600`), serializes concurrent writes, and closes the file only after graceful engine shutdown completes.
+- Environment variable values are never written to dry-run logs (only sorted key names declared in `exec.spec.env`).
 
 ## Atomic Hot-Reload (`SIGHUP`)
 

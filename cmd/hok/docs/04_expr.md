@@ -19,6 +19,7 @@ All expressions compile at boot via `github.com/expr-lang/expr` against a typed 
 | `curr` | `StepResult` | Result of the most recently executed step. |
 | `hops` | `int` | 1-based hop counter across the run (including subflows). |
 | `run_id` | `string` | UUIDv7 identifier for the current execution. |
+| `dry_run` | `bool` | `true` when the engine runs in dry-run mode (`--dry-run` / `WithDryRun(true)`). |
 
 `StepResult` fields:
 

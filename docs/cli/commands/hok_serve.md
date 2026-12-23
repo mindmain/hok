@@ -14,12 +14,15 @@ hok serve [flags]
 
 ```
   hok serve -c ./examples/base -o ./examples/overlays/local.yaml --listen 127.0.0.1:8090 --health-listen 127.0.0.1:8091
+  hok serve -c ./examples/base --dry-run --dry-run-log ./hok-dry-run.log
   HOK_LOG_FORMAT=json hok serve -c /etc/hok/base --listen 0.0.0.0:8090
 ```
 
 ### Options
 
 ```
+      --dry-run                        enable dry-run mode (propagate dry_run=true to all commands; exec simulates commands without spawning processes)
+      --dry-run-log string             optional file path to append dry-run command records (requires --dry-run)
       --health-listen string           optional health/readiness/metrics listen address
   -h, --help                           help for serve
       --listen string                  HTTP trigger listen address (default "127.0.0.1:8090")
