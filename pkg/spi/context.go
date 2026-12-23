@@ -51,6 +51,7 @@ type EvalEnv struct {
 	Curr    StepResult            `expr:"curr" json:"curr"`
 	Hops    int                   `expr:"hops" json:"hops"`
 	RunID   string                `expr:"run_id" json:"run_id"`
+	DryRun  bool                  `expr:"dry_run" json:"dry_run"`
 }
 
 // SubflowRequest describes a nested graph invocation initiated by a subflow action.
@@ -76,6 +77,7 @@ type ActionInput struct {
 	Env     map[string]string
 	EvalEnv EvalEnv
 	RunID   string
+	DryRun  bool
 	Subflow SubflowInvoker
 }
 
@@ -102,6 +104,7 @@ type RunState struct {
 	Steps   map[string]StepResult
 	Curr    StepResult
 	Hops    int
+	DryRun  bool
 
 	Actions ActionInvoker
 }
@@ -153,7 +156,24 @@ func (s *RunState) EvalEnv(currentNS string) EvalEnv {
 		Curr:   s.Curr,
 		Hops:   s.Hops,
 		RunID:  s.RunID,
+		DryRun: s.DryRun,
 	}
+}
+
+type dryRunContextKey struct{}
+
+// WithDryRun returns a copy of ctx carrying the dry-run mode flag.
+func WithDryRun(ctx context.Context, dryRun bool) context.Context {
+	return context.WithValue(ctx, dryRunContextKey{}, dryRun)
+}
+
+// IsDryRun reports whether ctx is executing in dry-run mode.
+func IsDryRun(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(dryRunContextKey{}).(bool)
+	return v
 }
 
 // RecordStep stores res under nodeID's qualified key and updates Curr.

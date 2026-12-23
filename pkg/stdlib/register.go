@@ -16,11 +16,19 @@ import (
 )
 
 type options struct {
+	execDriver   *execaction.Driver
 	goFuncDriver *gofunc.Driver
 }
 
 // Option configures standard library driver registration.
 type Option func(*options)
+
+// WithExecDriver supplies a pre-configured execaction.Driver (for example with dry-run logging options).
+func WithExecDriver(drv *execaction.Driver) Option {
+	return func(o *options) {
+		o.execDriver = drv
+	}
+}
 
 // WithGoFuncDriver supplies a pre-populated gofunc.Driver containing native Go command handlers.
 func WithGoFuncDriver(drv *gofunc.Driver) Option {
@@ -41,11 +49,14 @@ func RegisterAll(reg *registry.Registry, opts ...Option) error {
 			opt(&cfg)
 		}
 	}
+	if cfg.execDriver == nil {
+		cfg.execDriver = execaction.New()
+	}
 	if cfg.goFuncDriver == nil {
 		cfg.goFuncDriver = gofunc.New()
 	}
 
-	if err := reg.RegisterAction("exec", execaction.New()); err != nil {
+	if err := reg.RegisterAction("exec", cfg.execDriver); err != nil {
 		return err
 	}
 	if err := reg.RegisterAction("subflow", subflow.New()); err != nil {

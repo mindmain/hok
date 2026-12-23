@@ -8,10 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"maps"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/expr-lang/expr/vm"
@@ -41,12 +45,54 @@ type Spec struct {
 	MaxOutputBytes int64             `yaml:"max_output_bytes" json:"max_output_bytes"`
 }
 
-// Driver compiles "exec" command resources.
-type Driver struct{}
+type dryRunSink struct {
+	mu sync.Mutex
+	w  io.Writer
+}
 
-// New returns a new exec ActionDriver.
-func New() *Driver {
-	return &Driver{}
+func (s *dryRunSink) writeLine(line string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := io.WriteString(s.w, line)
+	return err
+}
+
+// Option configures the exec ActionDriver.
+type Option func(*Driver)
+
+// WithLogger attaches a structured slog.Logger used to record simulated exec commands in dry-run mode.
+func WithLogger(logger *slog.Logger) Option {
+	return func(d *Driver) {
+		d.logger = logger
+	}
+}
+
+// WithDryRunWriter configures an append-safe writer receiving one record line per simulated exec command in dry-run mode.
+func WithDryRunWriter(w io.Writer) Option {
+	return func(d *Driver) {
+		if w == nil {
+			d.dryRunSink = nil
+			return
+		}
+		d.dryRunSink = &dryRunSink{w: w}
+	}
+}
+
+// Driver compiles "exec" command resources.
+type Driver struct {
+	logger     *slog.Logger
+	dryRunSink *dryRunSink
+}
+
+// New returns a new exec ActionDriver configured with opts.
+func New(opts ...Option) *Driver {
+	d := &Driver{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(d)
+		}
+	}
+	return d
 }
 
 // Compile strictly decodes Spec and pre-compiles all string expressions.
@@ -134,6 +180,8 @@ func (d *Driver) Compile(ctx spi.CompileContext, raw spi.RawResource) (spi.Compi
 		parseJSON:      parseMode == "json",
 		timeout:        timeout,
 		maxOutputBytes: maxOut,
+		logger:         d.logger,
+		dryRunSink:     d.dryRunSink,
 	}, nil
 }
 
@@ -148,6 +196,8 @@ type compiledAction struct {
 	parseJSON      bool
 	timeout        time.Duration
 	maxOutputBytes int64
+	logger         *slog.Logger
+	dryRunSink     *dryRunSink
 }
 
 func (a *compiledAction) ID() spi.QualifiedID { return a.id }
@@ -161,6 +211,9 @@ func (a *compiledAction) Execute(ctx context.Context, input spi.ActionInput) (sp
 	}
 	if evalEnv.RunID == "" {
 		evalEnv.RunID = input.RunID
+	}
+	if input.DryRun {
+		evalEnv.DryRun = true
 	}
 
 	var workdir string
@@ -190,15 +243,24 @@ func (a *compiledAction) Execute(ctx context.Context, input spi.ActionInput) (sp
 		}
 	}
 
+	envKeys := slices.Sorted(maps.Keys(a.envProgs))
 	mergedEnv := make(map[string]string, len(input.Env)+len(a.envProgs))
 	maps.Copy(mergedEnv, input.Env)
-	for _, k := range slices.Sorted(maps.Keys(a.envProgs)) {
+	for _, k := range envKeys {
 		val, err := exprvm.EvalString(a.envProgs[k], evalEnv)
 		if err != nil {
 			return spi.ActionResult{Code: -1, Err: err}, fmt.Errorf("eval env[%q]: %w", k, err)
 		}
 		mergedEnv[k] = val
 	}
+
+	if input.DryRun {
+		if err := ctx.Err(); err != nil {
+			return spi.ActionResult{Code: -1, Err: err}, fmt.Errorf("exec %s canceled: %w", a.bin, err)
+		}
+		return a.executeDryRun(ctx, input.RunID, workdir, args, envKeys, len(stdinStr))
+	}
+
 	cmdEnv := make([]string, 0, len(mergedEnv))
 	for _, k := range slices.Sorted(maps.Keys(mergedEnv)) {
 		cmdEnv = append(cmdEnv, k+"="+mergedEnv[k])
@@ -294,4 +356,135 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func (b *limitedBuffer) String() string {
 	return b.buf.String()
+}
+
+func (a *compiledAction) executeDryRun(
+	ctx context.Context,
+	runID string,
+	workdir string,
+	args []string,
+	envKeys []string,
+	stdinBytes int,
+) (spi.ActionResult, error) {
+	cmdLine := formatCommand(a.bin, args)
+
+	if a.logger != nil {
+		attrs := []slog.Attr{
+			slog.Bool("dry_run", true),
+			slog.String("action_id", a.id.String()),
+			slog.String("bin", a.bin),
+			slog.Any("args", args),
+			slog.String("command", cmdLine),
+		}
+		if runID != "" {
+			attrs = append(attrs, slog.String("run_id", runID))
+		}
+		if workdir != "" {
+			attrs = append(attrs, slog.String("workdir", workdir))
+		}
+		if len(envKeys) > 0 {
+			attrs = append(attrs, slog.Any("env_keys", envKeys))
+		}
+		if stdinBytes > 0 {
+			attrs = append(attrs, slog.Int("stdin_bytes", stdinBytes))
+		}
+		a.logger.LogAttrs(ctx, slog.LevelInfo, "exec dry-run", attrs...)
+	}
+
+	if a.dryRunSink != nil {
+		var line strings.Builder
+		line.WriteString(time.Now().UTC().Format(time.RFC3339))
+		line.WriteString(" [hok] dry-run action=")
+		line.WriteString(formatToken(a.id.String()))
+		if runID != "" {
+			line.WriteString(" run_id=")
+			line.WriteString(formatToken(runID))
+		}
+		if workdir != "" {
+			line.WriteString(" workdir=")
+			line.WriteString(formatToken(workdir))
+		}
+		if len(envKeys) > 0 {
+			line.WriteString(" env_keys=")
+			line.WriteString(formatToken(strings.Join(envKeys, ",")))
+		}
+		if stdinBytes > 0 {
+			line.WriteString(" stdin_bytes=")
+			line.WriteString(strconv.Itoa(stdinBytes))
+		}
+		line.WriteString(" cmd=")
+		line.WriteString(cmdLine)
+		line.WriteByte('\n')
+		if err := a.dryRunSink.writeLine(line.String()); err != nil {
+			return spi.ActionResult{Code: -1, Err: err}, fmt.Errorf("write dry-run log: %w", err)
+		}
+	}
+
+	if a.parseJSON {
+		payload := map[string]any{
+			"dry_run": true,
+			"action":  a.id.String(),
+			"bin":     a.bin,
+			"args":    args,
+			"command": cmdLine,
+		}
+		if workdir != "" {
+			payload["workdir"] = workdir
+		}
+		rawJSON, err := json.Marshal(payload)
+		if err != nil {
+			return spi.ActionResult{Code: -1, Err: err}, fmt.Errorf("marshal dry-run JSON output: %w", err)
+		}
+		var parsed any
+		if err := json.Unmarshal(rawJSON, &parsed); err != nil {
+			return spi.ActionResult{Code: -1, Err: err}, fmt.Errorf("unmarshal dry-run JSON output: %w", err)
+		}
+		return spi.ActionResult{
+			Code:   0,
+			Stdout: capOutput(string(rawJSON), a.maxOutputBytes),
+			Out:    parsed,
+		}, nil
+	}
+
+	return spi.ActionResult{
+		Code:   0,
+		Stdout: capOutput("[dry-run] "+cmdLine, a.maxOutputBytes),
+	}, nil
+}
+
+func formatCommand(bin string, args []string) string {
+	var b strings.Builder
+	b.WriteString(formatToken(bin))
+	for _, arg := range args {
+		b.WriteByte(' ')
+		b.WriteString(formatToken(arg))
+	}
+	return b.String()
+}
+
+func formatToken(s string) string {
+	if s == "" {
+		return strconv.Quote(s)
+	}
+	for i := range len(s) {
+		c := s[i]
+		isSafe := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			strings.ContainsRune("_./:@%+=,-", rune(c))
+		if !isSafe {
+			return strconv.Quote(s)
+		}
+	}
+	return s
+}
+
+func capOutput(s string, limit int64) string {
+	if limit <= 0 {
+		return ""
+	}
+	if int64(len(s)) > limit {
+		return s[:limit]
+	}
+	return s
 }

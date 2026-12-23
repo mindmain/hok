@@ -53,6 +53,9 @@ func (o *Observer) OnEvent(ctx context.Context, ev spi.RunEvent) {
 	if ev.Message != "" {
 		attrs = append(attrs, slog.String("message", ev.Message))
 	}
+	if ev.DryRun {
+		attrs = append(attrs, slog.Bool("dry_run", true))
+	}
 
 	level := slog.LevelInfo
 	switch ev.Type {

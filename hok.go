@@ -13,7 +13,9 @@ import (
 	"github.com/mindmain/hok/pkg/engine"
 	"github.com/mindmain/hok/pkg/observe/multiobs"
 	"github.com/mindmain/hok/pkg/registry"
+	"github.com/mindmain/hok/pkg/spi"
 	"github.com/mindmain/hok/pkg/stdlib"
+	execaction "github.com/mindmain/hok/pkg/stdlib/actions/exec"
 	"github.com/mindmain/hok/pkg/stdlib/actions/gofunc"
 	"github.com/mindmain/hok/pkg/store/memory"
 	"github.com/mindmain/hok/pkg/store/yamlstore"
@@ -51,6 +53,9 @@ func New(opts ...Option) (*Engine, error) {
 	}
 	if cfg.maxSubflowDepth > 0 {
 		engOpts = append(engOpts, engine.WithMaxSubflowDepth(cfg.maxSubflowDepth))
+	}
+	if cfg.dryRun {
+		engOpts = append(engOpts, engine.WithDryRun(true))
 	}
 
 	inner, err := engine.New(reg, engOpts...)
@@ -154,9 +159,19 @@ func (e *Engine) HTTPHandler() http.Handler {
 	return e.inner.HTTPHandler()
 }
 
+// IsDryRun reports whether ctx is executing in dry-run mode.
+func IsDryRun(ctx context.Context) bool {
+	return spi.IsDryRun(ctx)
+}
+
 // Snapshot returns the currently active immutable Snapshot, or nil if none has been loaded.
 func (e *Engine) Snapshot() *Snapshot {
 	return e.inner.Snapshot()
+}
+
+// DryRun reports whether the Engine is configured to execute runs in dry-run mode.
+func (e *Engine) DryRun() bool {
+	return e.inner.DryRun()
 }
 
 // Shutdown stops accepting new triggers and drains in-flight runs up to ctx's deadline.
@@ -185,8 +200,20 @@ func buildRegistry(cfg config) (*Registry, error) {
 		if len(cfg.goFuncs) > 0 || len(cfg.goActions) > 0 {
 			return nil, fmt.Errorf("hok: WithGoFunc and WithGoAction cannot be combined with WithRegistry; register handlers on the gofunc driver passed to your custom Registry")
 		}
+		if cfg.dryRunWriter != nil {
+			return nil, fmt.Errorf("hok: WithDryRunWriter cannot be combined with WithRegistry; configure the exec driver passed to your custom Registry")
+		}
 		reg = cfg.reg
 	} else {
+		var execOpts []execaction.Option
+		if cfg.logger != nil {
+			execOpts = append(execOpts, execaction.WithLogger(cfg.logger))
+		}
+		if cfg.dryRunWriter != nil {
+			execOpts = append(execOpts, execaction.WithDryRunWriter(cfg.dryRunWriter))
+		}
+		execDrv := execaction.New(execOpts...)
+
 		gf := gofunc.New()
 		for _, h := range cfg.goFuncs {
 			gf.Register(h.name, h.fn)
@@ -195,7 +222,7 @@ func buildRegistry(cfg config) (*Registry, error) {
 			gf.RegisterAction(a.name, a.fn)
 		}
 		reg = registry.New()
-		if err := stdlib.RegisterAll(reg, stdlib.WithGoFuncDriver(gf)); err != nil {
+		if err := stdlib.RegisterAll(reg, stdlib.WithExecDriver(execDrv), stdlib.WithGoFuncDriver(gf)); err != nil {
 			return nil, fmt.Errorf("register stdlib drivers: %w", err)
 		}
 	}

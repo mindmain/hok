@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,9 +23,11 @@ import (
 	"github.com/mindmain/hok/pkg/coord/memcoord"
 	"github.com/mindmain/hok/pkg/engine"
 	"github.com/mindmain/hok/pkg/observe/metrics"
+	"github.com/mindmain/hok/pkg/observe/slogobs"
 	"github.com/mindmain/hok/pkg/registry"
 	"github.com/mindmain/hok/pkg/spi"
 	"github.com/mindmain/hok/pkg/stdlib"
+	execaction "github.com/mindmain/hok/pkg/stdlib/actions/exec"
 	"github.com/mindmain/hok/pkg/stdlib/actions/gofunc"
 	"github.com/mindmain/hok/pkg/store/memory"
 	"github.com/mindmain/hok/pkg/store/yamlstore"
@@ -715,5 +718,145 @@ func TestSubflowMaxDepthMalformedJSONAndHTTP404And413(t *testing.T) {
 	defer cancel()
 	if err := eng.Shutdown(shutdownCtx); err != nil {
 		t.Fatalf("Shutdown failed: %v", err)
+	}
+}
+
+type dryRunProbeDriver struct{}
+
+func (dryRunProbeDriver) Compile(_ spi.CompileContext, raw spi.RawResource) (spi.CompiledAction, error) {
+	return dryRunProbeAction{id: raw.QualifiedID(), typ: raw.Type}, nil
+}
+
+type dryRunProbeAction struct {
+	id  spi.QualifiedID
+	typ string
+}
+
+func (a dryRunProbeAction) ID() spi.QualifiedID { return a.id }
+func (a dryRunProbeAction) Type() string        { return a.typ }
+func (a dryRunProbeAction) Execute(ctx context.Context, input spi.ActionInput) (spi.ActionResult, error) {
+	return spi.ActionResult{
+		Code: 0,
+		Out: map[string]any{
+			"input_dry_run": input.DryRun,
+			"ctx_dry_run":   spi.IsDryRun(ctx),
+			"env_dry_run":   input.EvalEnv.DryRun,
+		},
+	}, nil
+}
+
+func TestDryRunPropagationAcrossSubflowDriversAndSlog(t *testing.T) {
+	t.Parallel()
+
+	var logBuf bytes.Buffer
+	var dryBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	gf := gofunc.New()
+	gf.Register("check_handler", func(ctx context.Context, _ map[string]any) (any, error) {
+		return map[string]any{"ctx_dry_run": spi.IsDryRun(ctx)}, nil
+	})
+	gf.RegisterAction("check_action", func(ctx context.Context, input spi.ActionInput) (spi.ActionResult, error) {
+		return spi.ActionResult{
+			Code: 0,
+			Out: map[string]any{
+				"input_dry_run": input.DryRun,
+				"ctx_dry_run":   spi.IsDryRun(ctx),
+				"env_dry_run":   input.EvalEnv.DryRun,
+			},
+		}, nil
+	})
+
+	reg := registry.New()
+	if err := stdlib.RegisterAll(
+		reg,
+		stdlib.WithExecDriver(execaction.New(execaction.WithLogger(logger), execaction.WithDryRunWriter(&dryBuf))),
+		stdlib.WithGoFuncDriver(gf),
+	); err != nil {
+		t.Fatalf("stdlib.RegisterAll failed: %v", err)
+	}
+	if err := reg.RegisterAction("probe", dryRunProbeDriver{}); err != nil {
+		t.Fatalf("RegisterAction probe failed: %v", err)
+	}
+
+	eng, err := engine.New(reg, engine.WithDryRun(true), engine.WithObserver(slogobs.New(logger)))
+	if err != nil {
+		t.Fatalf("engine.New failed: %v", err)
+	}
+	if !eng.DryRun() {
+		t.Fatalf("expected eng.DryRun() to be true")
+	}
+
+	store := memory.New(
+		memory.NewResource("global", spi.KindCommand, "exec", "missing_json", map[string]any{
+			"bin":          "/nonexistent/should-not-run",
+			"args":         []string{`"--check"`},
+			"parse_stdout": "json",
+		}),
+		memory.NewResource("global", spi.KindCommand, "gofunc", "check_handler", nil),
+		memory.NewResource("global", spi.KindCommand, "gofunc", "check_action", nil),
+		memory.NewResource("global", spi.KindCommand, "probe", "custom_probe", nil),
+		memory.NewResource("global", spi.KindCommand, "subflow", "nested", map[string]any{
+			"entry_ref":   "sub_handler",
+			"output_expr": `{"handler": steps["sub_handler"].out, "action": steps["sub_action"].out, "probe": steps["sub_probe"].out}`,
+		}),
+		memory.NewResource("global", spi.KindStep, "", "start", map[string]any{
+			"command_ref": "missing_json",
+			"next_ref":    "dry_branch",
+		}),
+		memory.NewResource("global", spi.KindBranch, "", "dry_branch", map[string]any{
+			"rules": []map[string]string{
+				{"when": `curr.out.status == "prod"`, "target_ref": "stop"},
+				{"when": `dry_run == true`, "target_ref": "run_sub"},
+			},
+			"default_ref": "stop",
+		}),
+		memory.NewResource("global", spi.KindStep, "", "run_sub", map[string]any{
+			"command_ref": "nested",
+			"next_ref":    "stop",
+		}),
+		memory.NewResource("global", spi.KindStep, "", "sub_handler", map[string]any{
+			"command_ref": "check_handler",
+			"next_ref":    "sub_action",
+		}),
+		memory.NewResource("global", spi.KindStep, "", "sub_action", map[string]any{
+			"command_ref": "check_action",
+			"next_ref":    "sub_probe",
+		}),
+		memory.NewResource("global", spi.KindStep, "", "sub_probe", map[string]any{
+			"command_ref": "custom_probe",
+			"next_ref":    "stop",
+		}),
+		memory.NewResource("global", spi.KindRoute, "direct", "entry", map[string]any{
+			"when":      `dry_run == true`,
+			"entry_ref": "start",
+		}),
+	)
+
+	if err := eng.Reload(context.Background(), store); err != nil {
+		t.Fatalf("Reload failed: %v", err)
+	}
+
+	ack, err := eng.Trigger(context.Background(), "entry", spi.TriggerEvent{})
+	if err != nil {
+		t.Fatalf("Trigger failed: %v", err)
+	}
+
+	out := ack.Outcome.Curr.Out.(map[string]any)
+	if out["handler"].(map[string]any)["ctx_dry_run"] != true {
+		t.Fatalf("expected HandlerFunc ctx dry_run=true, got %#v", out["handler"])
+	}
+	for _, key := range []string{"action", "probe"} {
+		m := out[key].(map[string]any)
+		if m["input_dry_run"] != true || m["ctx_dry_run"] != true || m["env_dry_run"] != true {
+			t.Fatalf("expected %s to observe dry_run=true across input/ctx/env, got %#v", key, m)
+		}
+	}
+
+	if !strings.Contains(dryBuf.String(), "[hok] dry-run action=global.missing_json") {
+		t.Fatalf("expected exec dry-run record in writer, got %q", dryBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "dry_run=true") {
+		t.Fatalf("expected slogobs events to include dry_run=true, got %q", logBuf.String())
 	}
 }

@@ -143,4 +143,79 @@ func TestOpenErrorCleanupAndOptionValidation(t *testing.T) {
 	); err == nil || !strings.Contains(err.Error(), "WithRegistry") {
 		t.Fatalf("expected explicit conflict error for WithRegistry + WithGoFunc, got: %v", err)
 	}
+
+	var dryBuf bytes.Buffer
+	if _, err := hok.New(
+		hok.WithRegistry(reg),
+		hok.WithDryRunWriter(&dryBuf),
+	); err == nil || !strings.Contains(err.Error(), "WithDryRunWriter") {
+		t.Fatalf("expected explicit conflict error for WithRegistry + WithDryRunWriter, got: %v", err)
+	}
+}
+
+func TestRootFacadeDryRunAndWriter(t *testing.T) {
+	t.Parallel()
+
+	var logBuf bytes.Buffer
+	var dryBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	eng, err := hok.New(
+		hok.WithDryRun(true),
+		hok.WithLogger(logger),
+		hok.WithDryRunWriter(&dryBuf),
+		hok.WithGoFunc("check_ctx", func(ctx context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"dry_run": hok.IsDryRun(ctx)}, nil
+		}),
+	)
+	if err != nil {
+		t.Fatalf("hok.New failed: %v", err)
+	}
+	if !eng.DryRun() {
+		t.Fatalf("expected eng.DryRun() to be true")
+	}
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := eng.Shutdown(shutCtx); err != nil {
+			t.Errorf("Shutdown failed: %v", err)
+		}
+	}()
+
+	err = eng.ReloadResources(context.Background(),
+		hok.NewResource("global", hok.KindCommand, "exec", "sim", map[string]any{
+			"bin":  "/nonexistent/bin",
+			"args": []string{`inputs.arg`},
+		}),
+		hok.NewResource("global", hok.KindCommand, "gofunc", "check_ctx", nil),
+		hok.NewResource("global", hok.KindStep, "", "s1", map[string]any{
+			"command_ref": "sim",
+			"with":        map[string]string{"arg": `"hello"`},
+			"next_ref":    "s2",
+		}),
+		hok.NewResource("global", hok.KindStep, "", "s2", map[string]any{
+			"command_ref": "check_ctx",
+			"next_ref":    "stop",
+		}),
+		hok.NewResource("global", hok.KindRoute, "direct", "run", map[string]any{
+			"entry_ref": "s1",
+		}),
+	)
+	if err != nil {
+		t.Fatalf("ReloadResources failed: %v", err)
+	}
+
+	ack, err := eng.Trigger(context.Background(), "run", hok.TriggerEvent{})
+	if err != nil {
+		t.Fatalf("Trigger failed: %v", err)
+	}
+	if ack.Outcome.Curr.Out.(map[string]any)["dry_run"] != true {
+		t.Fatalf("expected hok.IsDryRun(ctx) to return true, got %#v", ack.Outcome.Curr.Out)
+	}
+	if !strings.Contains(dryBuf.String(), "[hok] dry-run action=global.sim") {
+		t.Fatalf("expected dry-run record in writer, got %q", dryBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "exec dry-run") {
+		t.Fatalf("expected exec dry-run log entry, got %q", logBuf.String())
+	}
 }

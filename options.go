@@ -1,6 +1,7 @@
 package hok
 
 import (
+	"io"
 	"log/slog"
 
 	"github.com/mindmain/hok/pkg/compiler"
@@ -98,6 +99,9 @@ type config struct {
 	goActions       []goActionReg
 	coord           Coordinator
 	observers       []RunObserver
+	logger          *slog.Logger
+	dryRun          bool
+	dryRunWriter    io.Writer
 	env             map[string]string
 	envSet          bool
 	maxSubflowDepth int
@@ -174,12 +178,29 @@ func WithObserver(obs ...RunObserver) Option {
 	}
 }
 
-// WithLogger attaches a structured slog RunObserver backed by logger.
+// WithLogger attaches a structured slog RunObserver backed by logger and configures
+// the default exec driver to log simulated commands in dry-run mode.
 func WithLogger(logger *slog.Logger) Option {
 	return func(c *config) {
 		if logger != nil {
+			c.logger = logger
 			c.observers = append(c.observers, slogobs.New(logger))
 		}
+	}
+}
+
+// WithDryRun enables or disables dry-run mode for runs executed by the Engine.
+func WithDryRun(enabled bool) Option {
+	return func(c *config) {
+		c.dryRun = enabled
+	}
+}
+
+// WithDryRunWriter configures an append-safe writer on the default exec driver for dry-run command records.
+// It cannot be combined with WithRegistry.
+func WithDryRunWriter(w io.Writer) Option {
+	return func(c *config) {
+		c.dryRunWriter = w
 	}
 }
 

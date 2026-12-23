@@ -63,6 +63,13 @@ func WithMaxSubflowDepth(depth int) Option {
 	}
 }
 
+// WithDryRun enables or disables dry-run mode for runs executed by the Engine.
+func WithDryRun(enabled bool) Option {
+	return func(e *Engine) {
+		e.dryRun = enabled
+	}
+}
+
 // Engine executes compiled event-driven graphs against an atomically swapped Snapshot.
 type Engine struct {
 	reg             *registry.Registry
@@ -71,6 +78,7 @@ type Engine struct {
 	obs             spi.RunObserver
 	env             map[string]string
 	maxSubflowDepth int
+	dryRun          bool
 
 	snapshot atomic.Pointer[compiler.Snapshot]
 
@@ -114,6 +122,11 @@ func New(reg *registry.Registry, opts ...Option) (*Engine, error) {
 // Snapshot returns the currently active immutable Snapshot (or nil if never loaded).
 func (e *Engine) Snapshot() *compiler.Snapshot {
 	return e.snapshot.Load()
+}
+
+// DryRun reports whether the Engine is configured to execute runs in dry-run mode.
+func (e *Engine) DryRun() bool {
+	return e.dryRun
 }
 
 // Reload loads resources from store, compiles a fresh Snapshot off-thread, and swaps it
@@ -227,6 +240,7 @@ func (e *Engine) dispatch(
 	initEnv := spi.EvalEnv{
 		Trigger: triggerData,
 		Env:     maps.Clone(e.env),
+		DryRun:  e.dryRun,
 	}
 
 	allowed, err := rt.EvalGuard(initEnv)
@@ -382,6 +396,9 @@ func (e *Engine) isClosed() bool {
 func (e *Engine) emit(ctx context.Context, ev spi.RunEvent) {
 	if e.obs == nil {
 		return
+	}
+	if e.dryRun {
+		ev.DryRun = true
 	}
 	if ev.Time.IsZero() {
 		ev.Time = time.Now().UTC()

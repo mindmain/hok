@@ -100,6 +100,7 @@ type RunEvent struct {
 	Duration time.Duration
 	Err      error
 	Message  string
+	DryRun   bool
 	Time     time.Time
 }
 

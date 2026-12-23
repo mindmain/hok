@@ -55,6 +55,9 @@ func (d *Driver) Register(name string, fn HandlerFunc) {
 		return
 	}
 	d.RegisterAction(name, func(ctx context.Context, input spi.ActionInput) (spi.ActionResult, error) {
+		if input.DryRun && !spi.IsDryRun(ctx) {
+			ctx = spi.WithDryRun(ctx, true)
+		}
 		out, err := fn(ctx, input.Inputs)
 		if err != nil {
 			if exitErr, ok := errors.AsType[*ExitError](err); ok {

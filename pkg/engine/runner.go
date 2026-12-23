@@ -28,12 +28,17 @@ func (e *Engine) executeRun(
 		maxHops = DefaultMaxHops
 	}
 
+	if e.dryRun {
+		ctx = spi.WithDryRun(ctx, true)
+	}
+
 	budget := &hopBudget{maxHops: maxHops}
 	state := &spi.RunState{
 		RunID:   runID,
 		Trigger: trigger,
 		Env:     maps.Clone(e.env),
 		Steps:   make(map[string]spi.StepResult),
+		DryRun:  e.dryRun,
 	}
 	state.Actions = &runActionInvoker{
 		engine:  e,
@@ -191,6 +196,7 @@ func (inv *runActionInvoker) InvokeAction(ctx context.Context, actionID spi.Qual
 		Env:     maps.Clone(inv.state.Env),
 		EvalEnv: inv.state.EvalEnv(actionID.Namespace),
 		RunID:   inv.state.RunID,
+		DryRun:  inv.state.DryRun,
 		Subflow: inv,
 	})
 	evErr := err
@@ -221,6 +227,7 @@ func (inv *runActionInvoker) RunSubflow(ctx context.Context, req spi.SubflowRequ
 		Env:     maps.Clone(inv.state.Env),
 		Inputs:  maps.Clone(req.Inputs),
 		Steps:   make(map[string]spi.StepResult),
+		DryRun:  inv.state.DryRun,
 	}
 	childState.Actions = &runActionInvoker{
 		engine:  inv.engine,
