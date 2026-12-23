@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.1](https://github.com/mindmain/hok/compare/v0.1.0...v0.1.1) (2026-12-23)
+
+
+### Features
+
+* add polymorphic dry-run mode across spi, engine, and stdlib ([11c81ff](https://github.com/mindmain/hok/commit/11c81ff6e5073002f8008e7d38652caf01dbee37))
+* **cli:** add --dry-run and --dry-run-log flags to hok serve ([9f8a0ef](https://github.com/mindmain/hok/commit/9f8a0eff1e7585f0ccbfac7619a934a7ee51ddf8))
+* **cli:** add host install script and docker installation guide ([2accb59](https://github.com/mindmain/hok/commit/2accb590886fb562711d2b3dedf8a5352d1d7658))
+
 ## 0.1.0 (2026-12-22)
 
 
